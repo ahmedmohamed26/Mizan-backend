@@ -25,6 +25,7 @@ export class ProductFactsDto {
   @ApiProperty({ nullable:true }) quantity!: string|null;
   @ApiProperty({ nullable:true }) ingredients!: string|null;
   @ApiProperty({ type:[NutrientDto] }) nutrients!: NutrientDto[];
+  @ApiProperty({ type:[String] }) labelImages!: string[];
   @ApiProperty({ enum:['Open Food Facts'] }) source!: string;
   @ApiProperty() sourceUrl!: string;
   @ApiProperty({ enum:['ODbL'] }) license!: string;
@@ -60,7 +61,7 @@ export class ProductLookupService {
     if(this.requests.length>=12) throw new HttpException('RATE_LIMITED',429);
     this.requests.push(Date.now());
     const fields=['code','product_name','product_name_ar','product_name_en','brands','quantity',
-      'ingredients_text','ingredients_text_ar','ingredients_text_en','nutriments'];
+      'ingredients_text','ingredients_text_ar','ingredients_text_en','nutriments','nutrition','selected_images'];
     const url='https://world.openfoodfacts.org/api/v3.6/product/'+barcode+'.json?fields='+fields.join(',');
     let raw:Record<string,unknown>;
     try {
@@ -94,19 +95,44 @@ export class ProductLookupService {
       throw new ServiceUnavailableException();
     }
     const product=raw.product as Record<string,unknown>;
+    const record=(v:unknown):Record<string,unknown> =>
+      v && typeof v==='object' && !Array.isArray(v) ? v as Record<string,unknown> : {};
+    const normalized=(s:string)=>s.replace(/^0+/,'');
+    if(typeof product.code==='string' && normalized(product.code)!==normalized(barcode)) {
+      throw new ServiceUnavailableException();
+    }
+    const images=record(product.selected_images);
+    const labelImages:string[]=[];
+    for(const kind of ['front','ingredients','nutrition']) {
+      const display=record(record(images[kind]).display);
+      for(const link of [display[language],display.en,display.ar,...Object.values(display)]) {
+        if(typeof link!=='string') continue;
+        const match=/^https:\/\/images\.openfoodfacts\.org\/images\/products\/([\d/]+)\/(front|ingredients|nutrition)_[a-z]{2}\.\d+\.400\.jpg$/.exec(link);
+        if(match && match[2]===kind && normalized(match[1]!.replaceAll('/',''))===normalized(barcode)) {
+          labelImages.push(link);
+          break;
+        }
+      }
+    }
+    const aggregate=record(record(product.nutrition).aggregated_set);
+    const facts=aggregate.preparation==='as_sold' && ['100g','100ml'].includes(String(aggregate.per))
+      ? record(aggregate.nutrients) : {};
     const text=(value:unknown,max=8000):string|null=> typeof value==='string' && value.trim() ? value.trim().slice(0,max):null;
     const nutrition=product.nutriments && typeof product.nutriments==='object' ? product.nutriments as Record<string,unknown> : {};
     const nutrients:NutrientDto[]=[];
     for(const nutrient of ['energy-kcal','fat','saturated-fat','carbohydrates','sugars','fiber','proteins','salt']) {
-      const value=nutrition[nutrient+'_100g'];
-      if(typeof value==='number' && Number.isFinite(value) && value>=0 && value<=100000) {
-        nutrients.push({key:nutrient,value,unit:nutrient==='energy-kcal'?'kcal':'g'});
+      const item=record(facts[nutrient]);
+      const unit=nutrient==='energy-kcal'?'kcal':'g';
+      const value=item.unit===unit && !item.modifier ? item.value : nutrition[nutrient+'_100g'];
+      if(typeof value==='number' && Number.isFinite(value) && value>=0 && value<=(unit==='g'?100:1000)) {
+        nutrients.push({key:nutrient,value,unit});
       }
     }
     const result:ProductFactsDto={
       barcode,name:text(product['product_name_'+language],500)??text(product.product_name,500)??text(product.product_name_en,500),
       brand:text(product.brands,500),quantity:text(product.quantity,200),
-      ingredients:text(product['ingredients_text_'+language])??text(product.ingredients_text)??text(product.ingredients_text_en),
+      labelImages,
+      ingredients:text(product['ingredients_text_'+language])??text(product.ingredients_text)??text(product.ingredients_text_en)??text(product.ingredients_text_ar),
       nutrients,source:'Open Food Facts',sourceUrl:'https://world.openfoodfacts.org/product/'+barcode,license:'ODbL',
     };
     this.remember(key,result);return result;
@@ -128,3 +154,4 @@ export class ProductsController {
   providers:[{provide:'PRODUCT_FETCH',useValue:fetch},ProductLookupService],
 })
 export class ProductsModule {}
+

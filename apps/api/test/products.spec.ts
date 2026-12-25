@@ -12,6 +12,16 @@ describe('barcode lookup with an upstream HTTP stub',()=>{
   const get=jest.fn<Promise<Response>,Parameters<typeof fetch>>();
   let products:ProductLookupService;
   beforeEach(()=>{get.mockReset();products=new ProductLookupService(get);});
+  it('reads v3.6 as-sold nutrition and only matching package photos',async()=>{
+    const front='https://images.openfoodfacts.org/images/products/622/103/100/2137/front_en.4.400.jpg';
+    get.mockResolvedValue(upstream({product:{nutriments:{},nutrition:{aggregated_set:{
+      preparation:'as_sold',per:'100g',nutrients:{
+        'energy-kcal':{unit:'kcal',value:500,value_computed:512},salt:{unit:'mg',value:10},
+        fat:{unit:'g',value:30},proteins:{unit:'g',value:101},
+      }}},selected_images:{front:{display:{en:front}},nutrition:{display:{ar:'https://example.com'}}}}}));
+    expect(await products.lookup('6221031002137','ar')).toMatchObject({labelImages:[front],
+      nutrients:[{key:'energy-kcal',value:500,unit:'kcal'},{key:'fat',value:30,unit:'g'}]});
+  });
   it('validates barcodes before fetching and never accepts arbitrary URLs',async()=>{
     await expect(products.lookup('https://evil.test')).rejects.toBeInstanceOf(BadRequestException);
     await expect(products.lookup('123')).rejects.toBeInstanceOf(BadRequestException);
@@ -87,3 +97,4 @@ describe('product lookup HTTP contract with auth and provider stubs',()=>{
     expect(lookup).toHaveBeenCalledWith('3274080005003','ar');
   });
 });
+
