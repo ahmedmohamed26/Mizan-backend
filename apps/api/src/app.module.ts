@@ -9,6 +9,7 @@ import { AuthModule } from './modules/auth/auth.module';
 import { HomeModule } from './modules/home/home.module';
 import { PreferencesModule } from './modules/preferences/preferences.module';
 import { FamilyModule } from './modules/family/family.module';
+import { ProductsModule } from './modules/products/products.module';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { FamilyModule } from './modules/family/family.module';
     HomeModule,
     PreferencesModule,
     FamilyModule,
+    ProductsModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
