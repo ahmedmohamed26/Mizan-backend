@@ -6,6 +6,9 @@ const schema = Joi.object({
   HOST: Joi.string().valid('127.0.0.1', '0.0.0.0').default('127.0.0.1'),
   DATABASE_URL: Joi.string().uri({ scheme: ['postgresql', 'postgres'] }).required(),
   JWT_SECRET: Joi.string().min(48).required(),
+  PASSKEY_RP_ID: Joi.string().hostname(),
+  PASSKEY_ORIGINS: Joi.string(),
+  PASSKEY_ANDROID_CERTIFICATES: Joi.string().pattern(/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}(?:,(?:[A-F0-9]{2}:){31}[A-F0-9]{2})*$/),
   CORS_ORIGINS: Joi.string().allow('').default(''),
   SWAGGER_ENABLED: Joi.boolean().default(false),
 }).unknown(true);
@@ -18,6 +21,16 @@ export function validateEnvironment(input: Record<string, unknown>): Record<stri
     throw new Error(`Invalid environment configuration: ${keys.join(', ')}`);
   }
   const value = result.value as Record<string, unknown>;
+  if (value.PASSKEY_RP_ID || value.PASSKEY_ORIGINS) {
+    if (!value.PASSKEY_RP_ID || !value.PASSKEY_ORIGINS) throw new Error('Invalid environment configuration: PASSKEY_RP_ID, PASSKEY_ORIGINS');
+    for (const origin of String(value.PASSKEY_ORIGINS).split(',')) {
+      if (/^android:apk-key-hash:[A-Za-z0-9_-]{43}$/.test(origin)) continue;
+      try {
+        const parsed = new URL(origin);
+        if (parsed.origin !== origin || parsed.protocol !== 'https:' || parsed.hostname !== value.PASSKEY_RP_ID) throw new Error();
+      } catch { throw new Error('Invalid environment configuration: PASSKEY_ORIGINS'); }
+    }
+  }
   const origins = String(value.CORS_ORIGINS).split(',').filter(Boolean);
   for (const origin of origins) {
     try {

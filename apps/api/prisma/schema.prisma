@@ -14,6 +14,28 @@ model User {
   passwordHash String
   createdAt    DateTime @default(now())
   sessions     SessionFamily[]
+  passkeys     PasskeyCredential[]
+}
+
+model PasskeyCredential {
+  id         String @id @db.VarChar(2048)
+  userId     String @db.Uuid
+  user       User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  publicKey  Bytes
+  counter    BigInt @default(0)
+  createdAt  DateTime @default(now())
+  lastUsedAt DateTime?
+  @@index([userId])
+}
+
+model PasskeyChallenge {
+  id         String @id @default(uuid()) @db.Uuid
+  challenge  String @db.VarChar(256)
+  purpose    String @db.VarChar(16)
+  userId     String? @db.Uuid
+  expiresAt  DateTime
+  consumedAt DateTime?
+  @@index([expiresAt])
 }
 
 model SessionFamily {

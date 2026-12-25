@@ -1,4 +1,4 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication, RequestMethod, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { json, urlencoded } from 'express';
 import helmet from 'helmet';
@@ -6,7 +6,7 @@ import { ApiExceptionFilter } from './api-exception.filter';
 
 export function configureApp(app: INestApplication): void {
   const config = app.get(ConfigService);
-  app.setGlobalPrefix('api');
+  app.setGlobalPrefix('api', { exclude: [{ path: '.well-known/assetlinks.json', method: RequestMethod.GET }] });
   app.use(helmet());
   app.use(json({ limit: '32kb' }));
   app.use(urlencoded({ extended: false, limit: '32kb' }));

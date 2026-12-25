@@ -38,7 +38,12 @@ export class AuthService {
     return this.createSession(user);
   }
 
-  private async createSession(user: Pick<User, 'id' | 'email' | 'name'>): Promise<SessionDto> {
+  async verifyPassword(userId: string, password: string): Promise<void> {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user || !await argon2.verify(user.passwordHash, password)) throw new UnauthorizedException();
+  }
+
+  async createSession(user: Pick<User, 'id' | 'email' | 'name'>): Promise<SessionDto> {
     const refreshToken = newToken();
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
     const family = await this.prisma.sessionFamily.create({ data: {
