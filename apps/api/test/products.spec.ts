@@ -12,6 +12,27 @@ describe('barcode lookup with an upstream HTTP stub',()=>{
   const get=jest.fn<Promise<Response>,Parameters<typeof fetch>>();
   let products:ProductLookupService;
   beforeEach(()=>{get.mockReset();products=new ProductLookupService(get);});
+  it('keeps servings, allergens and traces separate and excludes estimated nutrition',async()=>{
+    get.mockResolvedValue(upstream({product:{categories:'Snack',categories_tags:['en:snacks'],
+      allergens_tags:['en:milk'],traces_tags:['en:nuts'],nutrition:{aggregated_set:{
+        preparation:'as_sold',per:'100g',nutrients:{sugars:{unit:'g',value:30,source:'estimate'},
+        sodium:{unit:'g',value:0.4,source:'packaging'}}},input_sets:[{
+          preparation:'as_sold',per:'serving',per_quantity:30,per_unit:'g',
+          nutrients:{sodium:{unit:'g',value:0.12,source:'manufacturer'}}}]}}}));
+    expect(await products.lookup('6221031002137')).toMatchObject({
+      nutritionBasis:'100g',analysisKind:'food',allergens:['en:milk'],traces:['en:nuts'],
+      servingSize:'30 g',servingNutrients:[{key:'sodium',value:0.12,unit:'g'}],
+      nutrients:[{key:'sodium',value:0.4,unit:'g'}],
+    });
+  });
+  it('does not infer a food context or a basis from missing fields',async()=>{
+    get.mockResolvedValue(upstream({product:{nutriments:{sugars_100g:5}}}));
+    expect(await products.lookup('6221031002137')).toMatchObject({nutritionBasis:'unknown',analysisKind:'unknown'});
+  });
+  it('excludes special diets and non-food categories from general assessment',async()=>{
+    get.mockResolvedValue(upstream({product:{categories_tags:['en:pet-foods']}}));
+    expect((await products.lookup('6221031002137')).analysisKind).toBe('unsupported');
+  });
   it('reads v3.6 as-sold nutrition and only matching package photos',async()=>{
     const front='https://images.openfoodfacts.org/images/products/622/103/100/2137/front_en.4.400.jpg';
     get.mockResolvedValue(upstream({product:{nutriments:{},nutrition:{aggregated_set:{
