@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/common/configure-app';
+import { similar } from '../src/modules/discovery/discovery.module';
 import { PrismaService } from '../src/database/prisma.service';
 
 const milk = '9900000000011', oats = '9900000000028', missing = '9900000000035';
@@ -154,6 +155,20 @@ describe('Modules 06-12 with PostgreSQL', () => {
     const body = (await call('get', 'discovery/alternatives/' + milk).expect(200)).body;
     expect(body.category).toBe('en:synthetic-snacks');
     expect(body.items).toEqual([expect.objectContaining({ name: 'Better', reasons: ['sugars', 'salt'], tradeoffs: [], addedAllergens: ['en:nuts'] })]);
+  });
+  it('recommends only close category matches and never the same product', async () => {
+    const categories = ['en:spreads', 'en:sweet-spreads', 'en:cocoa-spreads'], nutriments = { sugars_100g: 5, salt_100g: 0.2 };
+    searchBody = { page_count: 1, hits: [
+      { code: oats, product_name: 'Scanned spread', categories },
+      { code: '4006381333931', product_name: 'Cocoa spread', categories, nutriments },
+      { code: '40063813', product_name: 'Jam', categories: ['en:spreads', 'en:jams'], nutriments: { sugars_100g: 0 } },
+      { code: '40063820', product_name: 'scanned SPREAD', categories, nutriments: { sugars_100g: 0 } }] };
+    const body = (await call('get', 'discovery/alternatives/' + oats + '?language=ar').expect(200)).body;
+    expect(body.items.map((item: { name: string }) => item.name)).not.toEqual(expect.arrayContaining(['Jam']));
+    expect(body.items.map((item: { name: string }) => item.name)).not.toEqual(expect.arrayContaining(['scanned SPREAD']));
+    expect(JSON.stringify(body)).not.toContain('sweet-spreads');
+    expect(similar(categories, categories)).toBe(true);
+    expect(similar(categories, ['en:spreads', 'en:jams'])).toBe(false);
   });
   it('compares stored facts on a common basis', async () => {
     const body = (await call('post', 'discovery/compare', { barcodes: [milk, oats] }).expect(200)).body;

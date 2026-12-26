@@ -42,6 +42,8 @@ export interface DiscoveredProduct {
   allergens: string[]; traces: string[]; nutrients: Values;
 }
 interface Page { items: DiscoveredProduct[]; page: number; hasMore: boolean }
+/** Source categories by barcode; used for matching and never returned. */
+type Categories = Map<string, string[]>;
 const valueKeys = ['energy-kcal', 'sugars', 'saturated-fat', 'salt', 'fiber', 'proteins'] as const;
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -51,28 +53,36 @@ const entities: Record<string, string> = { '&amp;': '&', '&quot;': '"', '&#39;':
 const text = (value: unknown, max: number): string | null => typeof value === 'string' && value.trim()
   ? value.trim().replace(/&(?:amp|quot|#39|lt|gt);/g, entity => entities[entity]!).slice(0, max) : null;
 
+const sameName = (name: string | null) => (name ?? '').trim().toLowerCase();
+/** At least two thirds of the scanned product's categories; unknown categories cannot be compared. */
+export const similar = (wanted: string[], other: string[]) =>
+  !wanted.length || wanted.filter(tag => other.includes(tag)).length * 3 >= wanted.length * 2;
+
 /** Search terms never reach the query language: only letters, digits and spaces survive. */
 export const plainTerms = (value: string) =>
   value.normalize('NFKC').replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ').trim().replace(/\s+/g, ' ').toLowerCase();
 
 @Injectable()
 export class DiscoveryService {
-  private readonly cache = new Map<string, { value: Page; expires: number }>();
+  private readonly cache = new Map<string, { value: Page; categories: Categories; expires: number }>();
   private requests: number[] = [];
   constructor(@Inject('PRODUCT_FETCH') private readonly get: typeof fetch,
     private readonly db: PrismaService, private readonly catalog: CatalogService,
     private readonly analysis: ProductAnalysisService) {}
 
   private async upstream(query: string, page: number, popular: boolean, language: 'ar' | 'en'): Promise<Page> {
+    return (await this.fetchPage(query, page, popular, language)).value;
+  }
+  private async fetchPage(query: string, page: number, popular: boolean, language: 'ar' | 'en'): Promise<{ value: Page; categories: Categories }> {
     const key = JSON.stringify([query, page, popular, language]);
     const cached = this.cache.get(key);
-    if (cached && cached.expires > Date.now()) return cached.value;
+    if (cached && cached.expires > Date.now()) return cached;
     this.requests = this.requests.filter(time => time > Date.now() - 60_000);
     if (this.requests.length >= 30) throw new HttpException('RATE_LIMITED', 429);
     this.requests.push(Date.now());
     const url = new URL('https://search.openfoodfacts.org/search');
     url.search = new URLSearchParams({ q: query, page: String(page), page_size: '20', langs: 'en',
-      fields: 'code,product_name,product_name_en,product_name_ar,brands,quantity,allergens,traces,nutriments,image_front_small_url',
+      fields: 'code,product_name,product_name_en,product_name_ar,brands,quantity,allergens,traces,nutriments,image_front_small_url,categories',
       ...(popular ? { sort_by: '-unique_scans_n' } : {}) }).toString();
     let body: Record<string, unknown>;
     try {
@@ -85,10 +95,13 @@ export class DiscoveryService {
       if (!Array.isArray(body.hits)) throw new Error();
     } catch { throw new ServiceUnavailableException(); }
     const items = (body.hits as unknown[]).map(hit => this.hit(record(hit), language)).filter(item => item !== null);
+    const categories: Categories = new Map((body.hits as unknown[]).map(hit => record(hit))
+      .map(hit => [String(hit.code), tags(hit.categories)]));
     const value = { items, page, hasMore: page < 10 && Number(body.page_count) > page };
     if (this.cache.size >= 100) this.cache.delete(this.cache.keys().next().value!);
-    this.cache.set(key, { value, expires: Date.now() + 300_000 });
-    return value;
+    const entry = { value, categories, expires: Date.now() + 300_000 };
+    this.cache.set(key, entry);
+    return entry;
   }
 
   private hit(raw: Record<string, unknown>, language: 'ar' | 'en'): DiscoveredProduct | null {
@@ -165,12 +178,18 @@ export class DiscoveryService {
   async alternatives(barcode: string, language: 'ar' | 'en') {
     const product = await this.catalog.get(barcode, language), base = this.summary(product);
     if (!product.categoryTag || product.analysisKind !== 'food') return { product: base, category: null, items: [] };
-    const query = `categories:"${product.categoryTag}"`;
-    let found = await this.upstream(`${query} countries:"en:egypt"`, 1, true, language);
-    let ranked = this.rank(base, found.items);
+    // One tag can be far too broad: a chocolate spread and a jam share "sweet spreads".
+    const own = await this.fetchPage(`code:"${barcode}"`, 1, false, language);
+    const wanted = own.categories.get(barcode) ?? [], names = new Set([base.name, ...own.value.items.filter(item => item.barcode === barcode).map(item => item.name)].map(sameName));
+    const collect = async (query: string) => {
+      const found = await this.fetchPage(query, 1, true, language);
+      return found.value.items.filter(item => !names.has(sameName(item.name)) && similar(wanted, found.categories.get(item.barcode) ?? []));
+    };
+    const specific = wanted.filter(tag => /^en:[a-z0-9-]{2,80}$/.test(tag)).slice(-3);
+    let ranked = this.rank(base, await collect(`categories:"${product.categoryTag}" countries:"en:egypt"`));
     if (ranked.length < 3) {
-      found = await this.upstream(query, 1, true, language);
-      ranked = [...ranked, ...this.rank(base, found.items).filter(item => !ranked.some(other => other.barcode === item.barcode))];
+      const wide = this.rank(base, await collect((specific.length ? specific : [product.categoryTag]).map(tag => `categories:"${tag}"`).join(' ')));
+      ranked = [...ranked, ...wide.filter(item => !ranked.some(other => other.barcode === item.barcode))];
     }
     return { product: base, category: product.categoryTag, items: ranked.slice(0, 8) };
   }
