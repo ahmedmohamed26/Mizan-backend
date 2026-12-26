@@ -105,6 +105,7 @@ export class ProductLookupService {
         ? new Date(product.last_modified_t*1000).toISOString():null,
       additives:tags(product.additives_tags),
       isBeverage:categories.includes('en:beverages'),
+      categoryTag:categories.filter(c=>/^en:[a-z0-9-]{2,80}$/.test(c)).slice(-1)[0]??null,
       category:text(product.categories,1000) ?? (categories.filter(c=>c.startsWith('en:')).slice(-1).map(c=>c.slice(3).replaceAll('-',' ')).join('') || null),...nutritionFacts,
       allergens:tags(product.allergens_tags),traces:tags(product.traces_tags),
       analysisKind:unsupported?'unsupported':categories.length?'food':'unknown',
@@ -129,7 +130,7 @@ export class ProductsController {
   }
 }
 @Module({providers:[{provide:'PRODUCT_FETCH',useValue:fetch},ProductLookupService,
-  {provide:'PRODUCT_LOOKUP',useExisting:ProductLookupService},CatalogService],exports:[CatalogService,ProductLookupService]})
+  {provide:'PRODUCT_LOOKUP',useExisting:ProductLookupService},CatalogService],exports:[CatalogService,ProductLookupService,'PRODUCT_FETCH']})
 export class CatalogCoreModule {}
 @Module({imports:[AuthModule,CatalogCoreModule],controllers:[CategoriesController]})
 export class CategoriesModule {}

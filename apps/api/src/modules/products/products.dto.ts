@@ -21,6 +21,7 @@ export class ProductFactsDto {
   @ApiProperty({type:[String]}) additives!: string[];
   @ApiProperty() isBeverage!: boolean;
   @ApiProperty({nullable:true}) category!: string|null;
+  @ApiProperty({nullable:true,description:'Most specific source category tag'}) categoryTag!: string|null;
   @ApiProperty({enum:['100g','100ml','unknown']}) nutritionBasis!: string;
   @ApiProperty({nullable:true}) servingSize!: string|null;
   @ApiProperty({type:[NutrientDto]}) servingNutrients!: NutrientDto[];

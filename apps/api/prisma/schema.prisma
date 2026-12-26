@@ -16,6 +16,13 @@ model User {
   sessions     SessionFamily[]
   passkeys     PasskeyCredential[]
   productReports ProductReport[]
+  preferences UserPreferences?
+  familyMembers FamilyMember[]
+  scans ProductScan[]
+  basketItems BasketItem[]
+  savedProducts SavedProduct[]
+  productUpdates ProductUpdate[]
+  contributions ProductContribution[]
 }
 
 model Category {
@@ -34,6 +41,10 @@ model Product {
   updatedAt DateTime @updatedAt
   records ProductRecord[]
   reports ProductReport[]
+  scans ProductScan[]
+  basketItems BasketItem[]
+  savedBy SavedProduct[]
+  updates ProductUpdate[]
   @@index([categoryId, barcode])
   @@index([name])
   @@index([brand])
@@ -103,4 +114,97 @@ model RefreshToken {
   consumedAt DateTime?
   expiresAt  DateTime
   @@index([familyId])
+}
+
+model UserPreferences {
+  userId String @id @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  diet String @default("") @db.VarChar(200)
+  allergies String @default("") @db.VarChar(200)
+  avoid String @default("") @db.VarChar(200)
+  budgetPiastres Int?
+  updatedAt DateTime @updatedAt
+}
+
+model FamilyMember {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name String @db.VarChar(80)
+  ageGroup String @db.VarChar(10)
+  diet String @default("") @db.VarChar(200)
+  allergies String @default("") @db.VarChar(200)
+  avoid String @default("") @db.VarChar(200)
+  shopping String @default("") @db.VarChar(200)
+  createdAt DateTime @default(now())
+  @@index([userId, createdAt])
+}
+
+model ProductScan {
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  barcode String @db.VarChar(14)
+  product Product @relation(fields: [barcode], references: [barcode], onDelete: Cascade)
+  scannedAt DateTime @default(now())
+  @@id([userId, barcode])
+  @@index([userId, scannedAt])
+}
+
+model BasketItem {
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  barcode String @db.VarChar(14)
+  product Product @relation(fields: [barcode], references: [barcode], onDelete: Restrict)
+  quantity Int @default(1)
+  pricePiastres Int?
+  checked Boolean @default(false)
+  createdAt DateTime @default(now())
+  @@id([userId, barcode])
+  @@index([userId, createdAt])
+}
+
+model SavedProduct {
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  barcode String @db.VarChar(14)
+  product Product @relation(fields: [barcode], references: [barcode], onDelete: Restrict)
+  favorite Boolean @default(false)
+  followed Boolean @default(false)
+  language String @db.VarChar(2)
+  createdAt DateTime @default(now())
+  @@id([userId, barcode])
+  @@index([barcode, followed, language])
+}
+
+model ProductUpdate {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  barcode String @db.VarChar(14)
+  product Product @relation(fields: [barcode], references: [barcode], onDelete: Cascade)
+  field String @db.VarChar(20)
+  before String @db.VarChar(500)
+  after String @db.VarChar(500)
+  fingerprint String @db.Char(64)
+  readAt DateTime?
+  createdAt DateTime @default(now())
+  @@unique([userId, fingerprint])
+  @@index([userId, createdAt])
+}
+
+model ProductContribution {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  barcode String @db.VarChar(14)
+  name String @db.VarChar(200)
+  brand String @default("") @db.VarChar(200)
+  quantity String @default("") @db.VarChar(80)
+  ingredients String @default("") @db.VarChar(4000)
+  note String @default("") @db.VarChar(500)
+  status String @default("pending_review") @db.VarChar(20)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([userId, barcode])
+  @@index([userId, updatedAt])
 }

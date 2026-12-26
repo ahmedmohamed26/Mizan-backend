@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Prisma, User } from '@prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
@@ -106,5 +106,38 @@ export class AuthService {
 
   async logout(userId: string, familyId: string): Promise<void> {
     await this.prisma.sessionFamily.updateMany({ where: { id: familyId, userId }, data: { revokedAt: new Date() } });
+  }
+
+  async rename(userId: string, name: string): Promise<PublicUserDto> {
+    return this.prisma.user.update({ where: { id: userId }, data: { name }, select: publicFields });
+  }
+
+  /** A wrong confirmation is FORBIDDEN: the session itself is still valid. */
+  private async confirmPassword(userId: string, password: string): Promise<void> {
+    try { await this.verifyPassword(userId, password); }
+    catch (error) {
+      if (error instanceof UnauthorizedException) throw new ForbiddenException();
+      throw error;
+    }
+  }
+
+  async changePassword(userId: string, familyId: string, current: string, next: string): Promise<void> {
+    await this.confirmPassword(userId, current);
+    const passwordHash = await argon2.hash(next, { type: argon2.argon2id });
+    await this.prisma.$transaction([
+      this.prisma.user.update({ where: { id: userId }, data: { passwordHash } }),
+      // Every other signed-in device must authenticate again.
+      this.prisma.sessionFamily.updateMany({
+        where: { userId, id: { not: familyId }, revokedAt: null }, data: { revokedAt: new Date() },
+      }),
+    ]);
+  }
+
+  async deleteAccount(userId: string, password: string): Promise<void> {
+    await this.confirmPassword(userId, password);
+    await this.prisma.$transaction([
+      this.prisma.passkeyChallenge.deleteMany({ where: { userId } }),
+      this.prisma.user.delete({ where: { id: userId } }),
+    ]);
   }
 }

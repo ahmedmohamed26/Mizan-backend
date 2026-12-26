@@ -9,6 +9,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { AuthGuard, type SessionRequest } from '../auth/auth.guard';
 import type {ProductLookupService} from './products.module';
 import {ProductFactsDto} from './products.dto';
+import {changedFacts} from './fact-changes';
 
 export class PassportParams {
   @ApiProperty() @Matches(/^(?:[0-9]{8}|[0-9]{12,14})$/) barcode!:string;
@@ -82,6 +83,15 @@ export class CatalogService {
       await tx.productRecord.upsert({where:{barcode_language:{barcode,language}},
         create:{barcode,language,facts:facts as unknown as Prisma.InputJsonObject,fetchedAt},
         update:{facts:facts as unknown as Prisma.InputJsonObject,fetchedAt}});
+      const changes=valid?changedFacts(stored,facts):[];
+      if(changes.length) {
+        const followers=await tx.savedProduct.findMany({where:{barcode,language,followed:true},select:{userId:true}});
+        await tx.productUpdate.createMany({skipDuplicates:true,data:followers.flatMap(({userId})=>changes.map(change=>({
+          userId,barcode,...change,
+          // Concurrent refreshes of the same stored version produce one update.
+          fingerprint:createHash('sha256').update(JSON.stringify([barcode,cached!.fetchedAt,change])).digest('hex'),
+        })))});
+      }
     });
     return {...facts,sourceFetchedAt:fetchedAt.toISOString(),stale:false,availablePrices:[],reviewStatus:'source_reported',aiStatus:'unavailable'};
   }

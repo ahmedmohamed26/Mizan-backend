@@ -11,6 +11,10 @@ import { HomeModule } from './modules/home/home.module';
 import { PreferencesModule } from './modules/preferences/preferences.module';
 import { FamilyModule } from './modules/family/family.module';
 import { ProductsModule } from './modules/products/products.module';
+import { HouseholdModule } from './modules/household/household.module';
+import { DiscoveryModule } from './modules/discovery/discovery.module';
+import { ShoppingModule } from './modules/shopping/shopping.module';
+import { ContributionsModule } from './modules/contributions/contributions.module';
 
 @Module({
   imports: [
@@ -23,6 +27,10 @@ import { ProductsModule } from './modules/products/products.module';
     FamilyModule,
     ProductsModule,
     FoodScanModule,
+    HouseholdModule,
+    DiscoveryModule,
+    ShoppingModule,
+    ContributionsModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
