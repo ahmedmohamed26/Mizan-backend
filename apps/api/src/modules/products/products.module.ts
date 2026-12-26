@@ -1,43 +1,12 @@
-import { BadRequestException, Controller, Get, Header, HttpException, Inject, Injectable, Module, NotFoundException, Param, Query, ServiceUnavailableException, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { BadRequestException, Controller, Get, Header, HttpException, Inject, Injectable, Module, NotFoundException, Optional, Param, Query, ServiceUnavailableException, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOkResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
-import { IsIn, IsOptional, Matches } from 'class-validator';
 import { AuthModule } from '../auth/auth.module';
 import { AuthGuard } from '../auth/auth.guard';
+import { CatalogService, PassportController, CategoriesController, ProductAnalysisService, IngredientsController, NutritionController, ProductAnalysisController } from './passport';
+import {BarcodeParams,ProductQuery,ProductFactsDto,NutrientDto} from './products.dto';
 
-export class BarcodeParams {
-  @ApiProperty({ description: 'EAN/UPC/GTIN barcode', pattern: '^(?:[0-9]{8}|[0-9]{12,14})$' })
-  @Matches(/^(?:[0-9]{8}|[0-9]{12,14})$/) barcode!: string;
-}
-export class ProductQuery {
-  @ApiProperty({ enum: ['ar','en'], required: false })
-  @IsOptional() @IsIn(['ar','en']) language?: 'ar'|'en';
-}
-export class NutrientDto {
-  @ApiProperty() key!: string;
-  @ApiProperty() value!: number;
-  @ApiProperty({ enum:['g','kcal'] }) unit!: string;
-}
-export class ProductFactsDto {
-  @ApiProperty() isBeverage!: boolean;
-  @ApiProperty({nullable:true}) category!: string|null;
-  @ApiProperty({enum:['100g','100ml','unknown']}) nutritionBasis!: string;
-  @ApiProperty({nullable:true}) servingSize!: string|null;
-  @ApiProperty({type:[NutrientDto]}) servingNutrients!: NutrientDto[];
-  @ApiProperty({type:[String]}) allergens!: string[];
-  @ApiProperty({type:[String]}) traces!: string[];
-  @ApiProperty({enum:['food','unsupported','unknown']}) analysisKind!: string;
-  @ApiProperty() barcode!: string;
-  @ApiProperty({ nullable:true }) name!: string|null;
-  @ApiProperty({ nullable:true }) brand!: string|null;
-  @ApiProperty({ nullable:true }) quantity!: string|null;
-  @ApiProperty({ nullable:true }) ingredients!: string|null;
-  @ApiProperty({ type:[NutrientDto] }) nutrients!: NutrientDto[];
-  @ApiProperty({ type:[String] }) labelImages!: string[];
-  @ApiProperty({ enum:['Open Food Facts'] }) source!: string;
-  @ApiProperty() sourceUrl!: string;
-  @ApiProperty({ enum:['ODbL'] }) license!: string;
-}
+export * from './products.dto';
 type FetchProduct = typeof fetch;
 @Injectable()
 export class ProductLookupService {
@@ -70,7 +39,8 @@ export class ProductLookupService {
     this.requests.push(Date.now());
     const fields=['code','product_name','product_name_ar','product_name_en','brands','quantity',
       'ingredients_text','ingredients_text_ar','ingredients_text_en','nutriments','nutrition','selected_images',
-      'categories','categories_tags','allergens_tags','traces_tags','serving_size','nutrition_data_per'];
+      'categories','categories_tags','allergens_tags','traces_tags','serving_size','nutrition_data_per',
+      'manufacturer','origins','additives_tags','last_modified_t'];
     const url='https://world.openfoodfacts.org/api/v3.6/product/'+barcode+'.json?fields='+fields.join(',');
     let raw:Record<string,unknown>;
     try {
@@ -157,6 +127,10 @@ export class ProductLookupService {
       }
     }
     const result:ProductFactsDto={
+      manufacturer:text(product.manufacturer,500),origin:text(product.origins,500),
+      sourceUpdatedAt:typeof product.last_modified_t==='number' && product.last_modified_t>0 && product.last_modified_t<4102444800
+        ? new Date(product.last_modified_t*1000).toISOString():null,
+      additives:tags(product.additives_tags),
       isBeverage:categories.includes('en:beverages'),
       category:text(product.categories,1000) ?? (categories.filter(c=>c.startsWith('en:')).slice(-1).map(c=>c.slice(3).replaceAll('-',' ')).join('') || null),nutritionBasis:basis,servingSize,servingNutrients,
       allergens:tags(product.allergens_tags),traces:tags(product.traces_tags),
@@ -173,17 +147,25 @@ export class ProductLookupService {
 @ApiTags('Products') @ApiBearerAuth()
 @UseGuards(AuthGuard) @Controller('products')
 export class ProductsController {
-  constructor(private readonly products:ProductLookupService) {}
+  constructor(private readonly products:ProductLookupService, @Optional() private readonly catalog?:CatalogService) {}
   @Get('barcode/:barcode') @Header('Cache-Control','no-store')
   @Throttle({default:{limit:20,ttl:60_000}})
   @ApiOkResponse({type:ProductFactsDto})
   lookup(@Param() params:BarcodeParams,@Query() query:ProductQuery) {
-    return this.products.lookup(params.barcode,query.language??'en');
+    return this.catalog ? this.catalog.get(params.barcode,query.language??'en') : this.products.lookup(params.barcode,query.language??'en');
   }
 }
-@Module({
-  imports:[AuthModule],controllers:[ProductsController],
-  providers:[{provide:'PRODUCT_FETCH',useValue:fetch},ProductLookupService],
-})
+@Module({providers:[{provide:'PRODUCT_FETCH',useValue:fetch},ProductLookupService,
+  {provide:'PRODUCT_LOOKUP',useExisting:ProductLookupService},CatalogService],exports:[CatalogService,ProductLookupService]})
+export class CatalogCoreModule {}
+@Module({imports:[AuthModule,CatalogCoreModule],controllers:[CategoriesController]})
+export class CategoriesModule {}
+@Module({imports:[AuthModule,CatalogCoreModule],controllers:[IngredientsController]})
+export class IngredientsModule {}
+@Module({imports:[AuthModule,CatalogCoreModule],controllers:[NutritionController]})
+export class NutritionModule {}
+@Module({imports:[AuthModule,CatalogCoreModule],controllers:[ProductAnalysisController],providers:[ProductAnalysisService]})
+export class ProductAnalysisModule {}
+@Module({imports:[AuthModule,CatalogCoreModule,CategoriesModule,IngredientsModule,NutritionModule,ProductAnalysisModule],
+  controllers:[ProductsController,PassportController]})
 export class ProductsModule {}
-
