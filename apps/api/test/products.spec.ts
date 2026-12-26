@@ -31,7 +31,7 @@ describe('barcode lookup with an upstream HTTP stub',()=>{
   });
   it('excludes special diets and non-food categories from general assessment',async()=>{
     get.mockResolvedValue(upstream({product:{categories_tags:['en:pet-foods']}}));
-    expect((await products.lookup('6221031002137')).analysisKind).toBe('unsupported');
+    expect(await products.lookup('6221031002137')).toMatchObject({analysisKind:'unsupported',category:'pet foods'});
   });
   it('reads v3.6 as-sold nutrition and only matching package photos',async()=>{
     const front='https://images.openfoodfacts.org/images/products/622/103/100/2137/front_en.4.400.jpg';

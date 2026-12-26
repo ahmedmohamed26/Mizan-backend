@@ -158,7 +158,7 @@ export class ProductLookupService {
     }
     const result:ProductFactsDto={
       isBeverage:categories.includes('en:beverages'),
-      category:text(product.categories,1000),nutritionBasis:basis,servingSize,servingNutrients,
+      category:text(product.categories,1000) ?? (categories.filter(c=>c.startsWith('en:')).slice(-1).map(c=>c.slice(3).replaceAll('-',' ')).join('') || null),nutritionBasis:basis,servingSize,servingNutrients,
       allergens:tags(product.allergens_tags),traces:tags(product.traces_tags),
       analysisKind:unsupported?'unsupported':categories.length?'food':'unknown',
       barcode,name:text(product['product_name_'+language],500)??text(product.product_name,500)??text(product.product_name_en,500),
