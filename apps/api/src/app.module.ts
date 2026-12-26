@@ -1,3 +1,4 @@
+import { FoodScanModule } from './modules/products/food-scan';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
@@ -21,6 +22,7 @@ import { ProductsModule } from './modules/products/products.module';
     PreferencesModule,
     FamilyModule,
     ProductsModule,
+    FoodScanModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

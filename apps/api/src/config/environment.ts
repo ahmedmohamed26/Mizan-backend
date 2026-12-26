@@ -10,6 +10,8 @@ const schema = Joi.object({
   PASSKEY_ORIGINS: Joi.string(),
   PASSKEY_ANDROID_CERTIFICATES: Joi.string().pattern(/^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}(?:,(?:[A-F0-9]{2}:){31}[A-F0-9]{2})*$/),
   CORS_ORIGINS: Joi.string().allow('').default(''),
+  OPENAI_API_KEY: Joi.string().min(16).max(512),
+  OPENAI_FOOD_MODEL: Joi.string().pattern(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/),
   SWAGGER_ENABLED: Joi.boolean().default(false),
 }).unknown(true);
 
