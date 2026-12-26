@@ -41,7 +41,7 @@ describe('barcode lookup with an upstream HTTP stub',()=>{
         fat:{unit:'g',value:30},proteins:{unit:'g',value:101},
       }}},selected_images:{front:{display:{en:front}},nutrition:{display:{ar:'https://example.com'}}}}}));
     expect(await products.lookup('6221031002137','ar')).toMatchObject({labelImages:[front],
-      nutrients:[{key:'energy-kcal',value:500,unit:'kcal'},{key:'fat',value:30,unit:'g'}]});
+      nutrients:[{key:'energy-kcal',value:500,unit:'kcal'},{key:'fat',value:30,unit:'g'},{key:'salt',value:0.01,unit:'g'}]});
   });
   it('validates barcodes before fetching and never accepts arbitrary URLs',async()=>{
     await expect(products.lookup('https://evil.test')).rejects.toBeInstanceOf(BadRequestException);
@@ -118,4 +118,3 @@ describe('product lookup HTTP contract with auth and provider stubs',()=>{
     expect(lookup).toHaveBeenCalledWith('3274080005003','ar');
   });
 });
-
